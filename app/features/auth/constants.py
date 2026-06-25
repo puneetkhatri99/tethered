@@ -1,0 +1,4 @@
+ACCESS_TOKEN_TYPE = "Bearer"
+USER_STATUS_ACTIVE = "active"
+USER_STATUS_DISABLED = "disabled"
+USER_STATUS_DELETED = "deleted"

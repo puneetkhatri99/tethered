@@ -1,0 +1,7 @@
+app/.env
+.pytest_cache/
+__pycache__/
+*.pyc
+app/.venv
+app/db/migrations/*.py
+.DS_Store
