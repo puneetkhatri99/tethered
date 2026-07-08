@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.email.service import EmailService, get_email_service
+from app.core.responses import error_response, success_response
 from app.core.rate_limit import rate_limit
 from app.features.auth.controller import AuthController
 from app.features.auth.dependencies import require_authenticated_user
@@ -21,6 +22,39 @@ from app.features.auth.schemas import (
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
+
+AUTH_ERROR_RESPONSES = {
+    401: {
+        "description": "Unauthorized.",
+        "content": {"application/json": {"example": error_response(message="Unauthorized.", code="UNAUTHORIZED")}},
+    },
+    403: {
+        "description": "Forbidden.",
+        "content": {"application/json": {"example": error_response(message="Forbidden.", code="FORBIDDEN")}},
+    },
+}
+
+CURRENT_USER_EXAMPLE = success_response(
+    data={
+        "user": {
+            "id": "0d9d7a8d-8e1d-4d83-9e2e-0f8d7c3f6d3b",
+            "email": "puneet@example.com",
+            "display_name": "Puneet",
+            "avatar_url": None,
+            "email_verified": True,
+            "active_partnership_id": None,
+            "created_at": "2026-06-25T00:00:00Z",
+        }
+    },
+    message="Current user fetched successfully.",
+    code="CURRENT_USER_FETCHED",
+)
+
+CHANGE_PASSWORD_EXAMPLE = success_response(
+    data=None,
+    message="Password changed successfully.",
+    code="PASSWORD_CHANGED",
+)
 
 
 @router.post(
@@ -71,7 +105,7 @@ async def refresh(
     return await AuthController.refresh(payload, request, db, email_service)
 
 
-@router.get("/me")
+@router.get("/me", responses={**AUTH_ERROR_RESPONSES, 200: {"content": {"application/json": {"example": CURRENT_USER_EXAMPLE}}}})
 async def me(current_user: User = Depends(require_authenticated_user)) -> dict:
     return await AuthController.me(current_user)
 
@@ -118,7 +152,10 @@ async def reset_password(
     return await AuthController.reset_password(payload, db, email_service)
 
 
-@router.post("/change-password")
+@router.post(
+    "/change-password",
+    responses={**AUTH_ERROR_RESPONSES, 200: {"content": {"application/json": {"example": CHANGE_PASSWORD_EXAMPLE}}}},
+)
 async def change_password(
     payload: ChangePasswordRequest,
     current_user: User = Depends(require_authenticated_user),
