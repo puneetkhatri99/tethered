@@ -81,7 +81,7 @@ class AuthController:
         db: AsyncSession,
         email_service: EmailService,
     ) -> dict:
-        user = await AuthService(db, email_service).verify_email(payload.token)
+        user = await AuthService(db, email_service).verify_email(str(payload.email), payload.otp)
         return success_response(
             data={"user": user.model_dump(mode="json")},
             message="Email verified successfully.",

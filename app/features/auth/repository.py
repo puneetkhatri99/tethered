@@ -61,9 +61,22 @@ class AuthRepository:
             .values(revoked_at=now)
         )
 
-    async def get_verification_token(self, token_hash: str) -> EmailVerificationToken | None:
+    async def get_active_verification_token(
+        self,
+        *,
+        user_id: UUID,
+        token_hash: str,
+    ) -> EmailVerificationToken | None:
         result = await self.db.execute(
-            select(EmailVerificationToken).where(EmailVerificationToken.token_hash == token_hash)
+            select(EmailVerificationToken)
+            .where(
+                EmailVerificationToken.user_id == user_id,
+                EmailVerificationToken.token_hash == token_hash,
+                EmailVerificationToken.used_at.is_(None),
+                EmailVerificationToken.revoked_at.is_(None),
+            )
+            .order_by(EmailVerificationToken.created_at.desc())
+            .limit(1)
         )
         return result.scalar_one_or_none()
 

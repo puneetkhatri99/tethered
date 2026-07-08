@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.exceptions import UnauthorizedException
 from app.core.security import decode_access_token
-from app.features.auth.exceptions import UserDisabledException
+from app.features.auth.exceptions import EmailNotVerifiedException, UserDisabledException
 from app.features.auth.models import User
 from app.features.auth.repository import AuthRepository
 
@@ -55,6 +55,6 @@ async def require_authenticated_user(user: User = Depends(get_current_user)) -> 
 
 
 async def require_verified_user(user: User = Depends(require_authenticated_user)) -> User:
-    # if not user.email_verified:
-    #     raise EmailNotVerifiedException()
+    if not user.email_verified:
+        raise EmailNotVerifiedException()
     return user

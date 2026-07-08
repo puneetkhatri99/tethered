@@ -63,6 +63,26 @@ def test_signup_route_rejects_invalid_password():
     assert response.json()["status"]["code"] == "VALIDATION_ERROR"
 
 
+def test_verify_otp_route_accepts_email_and_otp(monkeypatch):
+    async def fake_verify_email(payload, db, email_service):
+        return {
+            "success": True,
+            "message": "Email verified successfully.",
+            "data": None,
+            "status": {"success": True, "code": "EMAIL_VERIFIED", "details": {}},
+        }
+
+    monkeypatch.setattr(AuthController, "verify_email", staticmethod(fake_verify_email))
+
+    response = TestClient(app).post(
+        "/api/v1/auth/verify-otp",
+        json={"email": "Puneet@example.com", "otp": "123456"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"]["code"] == "EMAIL_VERIFIED"
+
+
 def test_me_requires_bearer_token():
     response = TestClient(app).get("/api/v1/auth/me")
 

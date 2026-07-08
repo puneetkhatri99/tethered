@@ -19,7 +19,7 @@ async def test_send_verification_email_logs_when_smtp_is_not_configured(monkeypa
     with caplog.at_level("INFO"):
         await EmailService().send_verification_email("user@example.com", "token-123")
 
-    assert "Verification email for user@example.com" in caplog.text
+    assert "Verification OTP for user@example.com" in caplog.text
     assert "token-123" in caplog.text
 
 
@@ -65,10 +65,10 @@ async def test_send_verification_email_uses_smtp(monkeypatch):
     )
     monkeypatch.setattr("app.core.email.service.smtplib.SMTP", FakeSMTP)
     monkeypatch.setattr("app.core.email.service.smtplib.SMTP_SSL", FakeSMTP)
-    monkeypatch.setattr(
-        "app.core.email.service.to_thread",
-        lambda fn, *args, **kwargs: fn(*args, **kwargs),
-    )
+    async def fake_to_thread(fn, *args, **kwargs):
+        return fn(*args, **kwargs)
+
+    monkeypatch.setattr("app.core.email.service.to_thread", fake_to_thread)
 
     await EmailService().send_verification_email("user@example.com", "token-123")
 

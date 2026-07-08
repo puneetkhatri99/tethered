@@ -11,28 +11,24 @@ logger = logging.getLogger(__name__)
 
 
 class EmailService:
-    async def send_verification_email(self, email: str, token: str) -> None:
-        settings = get_settings()
-        verification_url = f"{settings.app_frontend_url}/verify-email?token={token}"
+    async def send_verification_email(self, email: str, otp: str) -> None:
         subject = "Verify your email"
         text_body = (
             "Your verification code is:\n"
-            f"{token}\n\n"
-            "You can also verify your account using this link:\n"
-            f"{verification_url}\n"
+            f"{otp}\n\n"
+            "This code expires in 10 minutes.\n"
         )
         html_body = (
             "<p>Your verification code is:</p>"
-            f"<p><strong>{token}</strong></p>"
-            "<p>You can also verify your account using this link:</p>"
-            f'<p><a href="{verification_url}">{verification_url}</a></p>'
+            f"<p><strong>{otp}</strong></p>"
+            "<p>This code expires in 10 minutes.</p>"
         )
         await self._send_email(
             to_email=email,
             subject=subject,
             text_body=text_body,
             html_body=html_body,
-            fallback_log_message=f"Verification email for {email}: {verification_url}",
+            fallback_log_message=f"Verification OTP for {email}: {otp}",
         )
 
     async def send_password_reset_email(self, email: str, token: str) -> None:

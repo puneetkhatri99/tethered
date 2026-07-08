@@ -56,6 +56,21 @@ CHANGE_PASSWORD_EXAMPLE = success_response(
     code="PASSWORD_CHANGED",
 )
 
+VERIFY_OTP_EXAMPLE = success_response(
+    data={
+        "user": {
+            "id": "0d9d7a8d-8e1d-4d83-9e2e-0f8d7c3f6d3b",
+            "email": "puneet@example.com",
+            "display_name": "Puneet",
+            "avatar_url": None,
+            "email_verified": True,
+            "active_partnership_id": None,
+        }
+    },
+    message="Email verified successfully.",
+    code="EMAIL_VERIFIED",
+)
+
 
 @router.post(
     "/signup",
@@ -110,7 +125,26 @@ async def me(current_user: User = Depends(require_authenticated_user)) -> dict:
     return await AuthController.me(current_user)
 
 
-@router.post("/verify-email")
+@router.post("/verify-email", include_in_schema=False)
+@router.post(
+    "/verify-otp",
+    summary="Verify signup OTP",
+    description="Verifies the 6-digit OTP sent to the user's email and marks that user as verified.",
+    responses={
+        200: {"content": {"application/json": {"example": VERIFY_OTP_EXAMPLE}}},
+        401: {
+            "description": "Invalid or expired OTP.",
+            "content": {
+                "application/json": {
+                    "example": error_response(
+                        message="Invalid or expired token.",
+                        code="INVALID_OR_EXPIRED_TOKEN",
+                    )
+                }
+            },
+        },
+    },
+)
 async def verify_email(
     payload: VerifyEmailRequest,
     db: AsyncSession = Depends(get_db),

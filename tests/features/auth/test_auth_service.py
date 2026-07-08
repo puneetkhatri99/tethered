@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from pydantic import SecretStr
 
 from app.core.security import generate_secure_token, hash_password, hash_token, verify_password
 from app.features.auth.exceptions import (
@@ -79,7 +80,7 @@ async def test_signup_resends_verification_for_existing_unverified_user():
 
     service = AuthService.__new__(AuthService)
     service.db = SimpleNamespace(commit=commit)
-    service.settings = SimpleNamespace(email_verification_token_expire_hours=24)
+    service.settings = SimpleNamespace(jwt_secret_key=SecretStr("test-secret"))
     service.repository = SimpleNamespace(
         get_user_by_email=_async_return(user),
         revoke_active_verification_tokens=revoke_active_verification_tokens,
@@ -94,7 +95,61 @@ async def test_signup_resends_verification_for_existing_unverified_user():
     assert calls.commits == 1
     assert len(calls.sent) == 1
     assert calls.sent[0][0] == "puneet@example.com"
-    assert calls.sent[0][1]
+    assert len(calls.sent[0][1]) == 6
+    assert calls.sent[0][1].isdigit()
+
+
+@pytest.mark.asyncio
+async def test_verify_email_matches_otp_to_email():
+    user_id = uuid4()
+    user = SimpleNamespace(
+        id=user_id,
+        email="puneet@example.com",
+        display_name=None,
+        avatar_url=None,
+        email_verified=False,
+        email_verified_at=None,
+        active_partnership_id=None,
+    )
+    token = SimpleNamespace(
+        used_at=None,
+        revoked_at=None,
+        expires_at=datetime.now(UTC) + timedelta(minutes=1),
+    )
+    calls = SimpleNamespace(commits=0, refreshed=None, email=None, token_hash=None)
+
+    async def get_user_by_email(email):
+        calls.email = email
+        return user
+
+    async def get_active_verification_token(**kwargs):
+        calls.token_hash = kwargs["token_hash"]
+        assert kwargs["user_id"] == user_id
+        return token
+
+    async def commit():
+        calls.commits += 1
+
+    async def refresh(refreshed_user):
+        calls.refreshed = refreshed_user
+
+    service = AuthService.__new__(AuthService)
+    service.db = SimpleNamespace(commit=commit, refresh=refresh)
+    service.settings = SimpleNamespace(jwt_secret_key=SecretStr("test-secret"))
+    service.repository = SimpleNamespace(
+        get_user_by_email=get_user_by_email,
+        get_active_verification_token=get_active_verification_token,
+    )
+
+    result = await service.verify_email("Puneet@example.com", "123456")
+
+    assert calls.email == "puneet@example.com"
+    assert calls.token_hash == hash_token(f"test-secret:{user_id}:123456")
+    assert user.email_verified is True
+    assert token.used_at is not None
+    assert calls.commits == 1
+    assert calls.refreshed is user
+    assert result.email == "puneet@example.com"
 
 
 @pytest.mark.asyncio

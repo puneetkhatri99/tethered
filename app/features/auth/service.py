@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+import secrets
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -79,8 +81,15 @@ class AuthService:
             user=AuthUserResponse.model_validate(user),
         )
 
-    async def verify_email(self, token: str) -> AuthUserResponse:
-        verification_token = await self.repository.get_verification_token(hash_token(token))
+    async def verify_email(self, email: str, otp: str) -> AuthUserResponse:
+        user = await self.repository.get_user_by_email(normalize_email(email))
+        if not user:
+            raise InvalidOrExpiredTokenException()
+
+        verification_token = await self.repository.get_active_verification_token(
+            user_id=user.id,
+            token_hash=self._hash_verification_otp(user.id, otp),
+        )
         now = self._now()
         if (
             not verification_token
@@ -88,10 +97,6 @@ class AuthService:
             or verification_token.revoked_at is not None
             or verification_token.expires_at <= now
         ):
-            raise InvalidOrExpiredTokenException()
-
-        user = await self.repository.get_user_by_id(verification_token.user_id)
-        if not user:
             raise InvalidOrExpiredTokenException()
 
         user.email_verified = True
@@ -205,16 +210,19 @@ class AuthService:
         *,
         revoke_existing_tokens: bool = True,
     ) -> None:
-        raw_token = generate_secure_token()
+        otp = f"{secrets.randbelow(1_000_000):06d}"
         if revoke_existing_tokens:
             await self.repository.revoke_active_verification_tokens(user.id)
         await self.repository.create_email_verification_token(
             user_id=user.id,
-            token_hash=hash_token(raw_token),
-            expires_at=self._now() + timedelta(hours=self.settings.email_verification_token_expire_hours),
+            token_hash=self._hash_verification_otp(user.id, otp),
+            expires_at=self._now() + timedelta(minutes=10),
         )
         await self.db.commit()
-        await self.email_service.send_verification_email(user.email, raw_token)
+        await self.email_service.send_verification_email(user.email, otp)
+
+    def _hash_verification_otp(self, user_id: UUID, otp: str) -> str:
+        return hash_token(f"{self.settings.jwt_secret_key.get_secret_value()}:{user_id}:{otp}")
 
     def _now(self) -> datetime:
         return datetime.now(UTC)
