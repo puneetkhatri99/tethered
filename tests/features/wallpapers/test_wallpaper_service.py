@@ -65,6 +65,38 @@ async def test_save_wallpaper_updates_active_wallpaper_and_increments_version():
     assert wallpaper.version == 4
     assert wallpaper.last_updated_by == user_id
     assert wallpaper.metadata_["height"] == 1920
+    assert service.publisher.events[0][0] == pair.id
+    assert service.publisher.events[0][1] == "wallpaper.updated"
+    assert service.publisher.events[0][2]["image_url"] == "https://cdn.example.com/rendered.webp"
+
+
+@pytest.mark.asyncio
+async def test_save_wallpaper_replaces_active_wallpaper_with_newer_upload():
+    user_id = uuid4()
+    old_wallpaper_id = uuid4()
+    new_wallpaper_id = uuid4()
+    pair = SimpleNamespace(
+        id=uuid4(),
+        user_a_id=user_id,
+        user_b_id=uuid4(),
+        active_wallpaper_id=old_wallpaper_id,
+    )
+    old_wallpaper = _wallpaper(id=old_wallpaper_id, pair_id=pair.id, version=3)
+    user = SimpleNamespace(id=user_id, active_partnership_id=pair.id)
+    repository = _FakeRepository(pair=pair, wallpapers={old_wallpaper_id: old_wallpaper})
+    service = _service(repository=repository)
+
+    result = await service.save_wallpaper(
+        current_user=user,
+        payload=_payload(wallpaper_id=new_wallpaper_id, client_version=1),
+    )
+
+    assert result.id == new_wallpaper_id
+    assert result.version == 4
+    assert pair.active_wallpaper_id == new_wallpaper_id
+    assert old_wallpaper.status == WALLPAPER_STATUS_DELETED
+    assert old_wallpaper.deleted_at is not None
+    assert repository.wallpapers[new_wallpaper_id].status == WALLPAPER_STATUS_ACTIVE
 
 
 @pytest.mark.asyncio
@@ -138,6 +170,9 @@ async def test_delete_wallpaper_soft_deletes_and_clears_active_wallpaper():
     assert wallpaper.last_updated_by == user_id
     assert pair.active_wallpaper_id is None
     assert db.commits == 1
+    assert service.publisher.events[0][0] == pair.id
+    assert service.publisher.events[0][1] == "wallpaper.deleted"
+    assert service.publisher.events[0][2]["version"] == 3
 
 
 @pytest.mark.asyncio
@@ -216,7 +251,13 @@ class _FakeRepository:
     async def get_active_pair_for_update(self, pair_id):
         return self.pair if self.pair and self.pair.id == pair_id else None
 
+    async def get_active_pair(self, pair_id):
+        return self.pair if self.pair and self.pair.id == pair_id else None
+
     async def get_wallpaper_for_update(self, wallpaper_id):
+        return self.wallpapers.get(wallpaper_id)
+
+    async def get_wallpaper(self, wallpaper_id):
         return self.wallpapers.get(wallpaper_id)
 
     async def create_wallpaper(self, **kwargs):
@@ -242,5 +283,5 @@ class _FakePublisher:
     def __init__(self):
         self.events = []
 
-    async def publish(self, event_type, payload):
-        self.events.append((event_type, payload))
+    async def publish(self, pair_id, event_type, payload):
+        self.events.append((pair_id, event_type, payload))

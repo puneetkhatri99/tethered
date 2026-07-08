@@ -1,5 +1,10 @@
+import asyncio
+import json
 from uuid import UUID
 
+from fastapi import Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.responses import success_response
@@ -46,3 +51,46 @@ class WallpaperController:
             message="Wallpaper deleted successfully.",
             code="WALLPAPER_DELETED",
         )
+
+    @staticmethod
+    async def stream_wallpaper_events(
+        request: Request,
+        current_user: User,
+        db: AsyncSession,
+    ) -> StreamingResponse:
+        service = WallpaperService(db)
+        pair_id, snapshot = await service.get_current_wallpaper_snapshot(current_user)
+        subscription = await service.publisher.subscribe(pair_id)
+
+        async def event_generator():
+            yield WallpaperController._sse_event(
+                "wallpaper.snapshot",
+                {"wallpaper": snapshot.model_dump(mode="json") if snapshot else None},
+            )
+            try:
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        event = await asyncio.wait_for(subscription.queue.get(), timeout=15)
+                    except asyncio.TimeoutError:
+                        yield ": heartbeat\n\n"
+                        continue
+                    yield WallpaperController._sse_event(event.event_type, event.payload)
+            finally:
+                await service.publisher.unsubscribe(subscription)
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    @staticmethod
+    def _sse_event(event_type: str, payload: dict) -> str:
+        data = json.dumps(jsonable_encoder(payload), separators=(",", ":"))
+        return f"event: {event_type}\ndata: {data}\n\n"

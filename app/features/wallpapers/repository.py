@@ -11,12 +11,22 @@ class WallpaperRepository:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    async def get_active_pair(self, pair_id: UUID) -> Pair | None:
+        result = await self.db.execute(
+            select(Pair).where(Pair.id == pair_id, Pair.status == PAIR_STATUS_ACTIVE)
+        )
+        return result.scalar_one_or_none()
+
     async def get_active_pair_for_update(self, pair_id: UUID) -> Pair | None:
         result = await self.db.execute(
             select(Pair)
             .where(Pair.id == pair_id, Pair.status == PAIR_STATUS_ACTIVE)
             .with_for_update()
         )
+        return result.scalar_one_or_none()
+
+    async def get_wallpaper(self, wallpaper_id: UUID) -> Wallpaper | None:
+        result = await self.db.execute(select(Wallpaper).where(Wallpaper.id == wallpaper_id))
         return result.scalar_one_or_none()
 
     async def get_wallpaper_for_update(self, wallpaper_id: UUID) -> Wallpaper | None:

@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from fastapi.responses import StreamingResponse
 
 from app.core.database import get_db
 from app.features.auth.dependencies import require_verified_user
@@ -76,6 +77,32 @@ def test_delete_wallpaper_route_uses_standard_response(monkeypatch):
     assert body["success"] is True
     assert body["data"]["deleted"] is True
     assert body["status"]["code"] == "WALLPAPER_DELETED"
+
+
+def test_wallpaper_events_route_returns_sse_stream(monkeypatch):
+    user = SimpleNamespace(id=uuid4(), active_partnership_id=uuid4())
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[require_verified_user] = lambda: user
+
+    async def fake_stream_wallpaper_events(request, current_user, db):
+        async def stream():
+            yield 'event: wallpaper.snapshot\ndata: {"wallpaper":null}\n\n'
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    monkeypatch.setattr(
+        WallpaperController,
+        "stream_wallpaper_events",
+        staticmethod(fake_stream_wallpaper_events),
+    )
+
+    response = TestClient(app).get("/api/v1/wallpapers/events")
+
+    app.dependency_overrides.pop(get_db, None)
+    app.dependency_overrides.pop(require_verified_user, None)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "event: wallpaper.snapshot" in response.text
 
 
 def test_save_wallpaper_route_rejects_invalid_payload():
